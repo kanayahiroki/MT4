@@ -1,7 +1,7 @@
 #include <Novice.h>
 #include <cmath>
 #include <imgui.h>
-
+#include <numbers>
 
 const char kWindowTitle[] = "LE2C_11_カナヤ_ヒロキ";
 
@@ -18,7 +18,14 @@ struct Matrix4x4
 	float m[4][4];
 };
 
-
+// Quaternion構造体
+struct Quaternion
+{
+	float x;
+	float y;
+	float z;
+	float w;
+};
 
 //x軸回転行列
 Matrix4x4 MakeRotateXMatrix(float radian)
@@ -257,6 +264,117 @@ Matrix4x4 MakeRotateAxisAngleMatrix(const Vector3& axis, float radian)
 }
 
 
+// 内積を求める
+float Dot(const Vector3& v1, const Vector3& v2) {
+	return v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
+}
+
+// 外積を求める
+Vector3 Cross(const Vector3& v1, const Vector3& v2) {
+	return {
+		v1.y * v2.z - v1.z * v2.y,
+		v1.z * v2.x - v1.x * v2.z,
+		v1.x * v2.y - v1.y * v2.x
+	};
+}
+
+Matrix4x4 DirectionToDirection(const Vector3& from, const Vector3& to) {
+	Vector3 f = Normalize(from);
+	Vector3 t = Normalize(to);
+
+	float dot = Dot(f, t);
+
+	// from と to がほぼ同じ場合（回転不要）
+	if (dot > 0.9999f) {
+		Matrix4x4 identity{};
+		for (int i = 0; i < 4; i++) identity.m[i][i] = 1.0f;
+		return identity;
+	}
+
+	// 逆向きの場合（180度回転）
+	if (dot < -0.9999f) {
+		// どの軸でもいいが、from に垂直な軸を作る
+		Vector3 ortho = { 1.0f, 0.0f, 0.0f };
+		if (fabs(f.x) > 0.9f) ortho = { 0.0f, 1.0f, 0.0f };
+
+		Vector3 axis = Normalize(Cross(f, ortho));
+		return MakeRotateAxisAngleMatrix(axis, std::numbers::pi_v<float>);
+	}
+
+	// 通常ケース
+	Vector3 axis = Normalize(Cross(f, t));
+	float angle = std::acos(dot);
+
+	return MakeRotateAxisAngleMatrix(axis, angle);
+}
+
+// Quaternionの積
+Quaternion Multiply(const Quaternion& q1, const Quaternion& q2)
+{
+	Quaternion result;
+
+	result.x = q1.w * q2.x + q1.x * q2.w + q1.y * q2.z - q1.z * q2.y;
+	result.y = q1.w * q2.y - q1.x * q2.z + q1.y * q2.w + q1.z * q2.x;
+	result.z = q1.w * q2.z + q1.x * q2.y - q1.y * q2.x + q1.z * q2.w;
+	result.w = q1.w * q2.w - q1.x * q2.x - q1.y * q2.y - q1.z * q2.z;
+
+	return result;
+}
+
+
+Quaternion IdentityQuaternion()
+{
+	return { 0.0f, 0.0f, 0.0f, 1.0f };
+}
+
+
+// 共役Quaternion
+Quaternion Conjugate(const Quaternion& q)
+{
+	Quaternion result;
+	result.x = -q.x;
+	result.y = -q.y;
+	result.z = -q.z;
+	result.w = q.w;
+	return result;
+}
+
+// Quaternionの長さ
+float Norm(const Quaternion& q)
+{
+	return std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+}
+
+
+// Quaternionを正規化
+Quaternion Normalize(const Quaternion& q)
+{
+	float n = Norm(q);
+	Quaternion result;
+	result.x = q.x / n;
+	result.y = q.y / n;
+	result.z = q.z / n;
+	result.w = q.w / n;
+	return result;
+}
+
+
+// 逆Quaternion
+Quaternion Inverse(const Quaternion& q)
+{
+	float n = Norm(q);
+	Quaternion conj = Conjugate(q);
+
+	Quaternion result;
+	result.x = conj.x / (n * n);
+	result.y = conj.y / (n * n);
+	result.z = conj.z / (n * n);
+	result.w = conj.w / (n * n);
+
+	return result;
+}
+
+
 static const int kRowHeight = 20;
 static const int kColumnWidth = 60;
 
@@ -285,12 +403,22 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	Novice::Initialize(kWindowTitle, 1280, 720);
 
 
+	Quaternion q1{ 2.0f, 3.0f, 4.0f, 1.0f }; // Y軸90度回転
+	Quaternion q2{ 1.0f, 3.0f, 5.0f, 2.0f }; // X軸90度回転
 
-	// 任意軸回転
-	Vector3 axis{ 1.0f, 1.0f, 1.0f }; // 回転軸（例: 斜めの軸）
-	float angle = 0.44f; // 回転角（ラジアン）
-	Matrix4x4 rotateAxisMatrix = MakeRotateAxisAngleMatrix(axis, angle);
+	Quaternion identity = IdentityQuaternion();
 
+	Quaternion conj = Conjugate(q1);
+
+	Quaternion inverse = Inverse(q1);
+
+	Quaternion normal = Normalize(q1);
+
+	Quaternion mul1 = Multiply(q1, q2);
+
+	Quaternion mul2 = Multiply(q2, q1);
+
+	float norm = Norm(q1);
 
 	// キー入力結果を受け取る箱
 	char keys[256] = { 0 };
@@ -324,10 +452,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		/// ↓描画処理ここから
 		///
 
-		Novice::ScreenPrintf(0, 0, "rotateMatrix");
-
-		MatrixScreenPrintf(0, 20, rotateAxisMatrix);
-
+		Novice::ScreenPrintf(0, 0, "%.2f,%.2f,%.2f,%.2f	:Identity", identity.x, identity.y, identity.z, identity.w);
+		Novice::ScreenPrintf(0, 20, " %.2f, %.2f, %.2f, %.2f	:Conjugate", conj.x, conj.y, conj.z, conj.w);
+		Novice::ScreenPrintf(0, 40, "%.2f, %.2f, %.2f, %.2f	:Inverse", inverse.x, inverse.y, inverse.z, inverse.w);
+		Novice::ScreenPrintf(0, 60, "%.2f, %.2f, %.2f, %.2f	:Normalize", normal.x, normal.y, normal.z, normal.w);
+		Novice::ScreenPrintf(0, 80, "%.2f, %.2f, %.2f, %.2f	:Multiply(q1, q2)", mul1.x, mul1.y, mul1.z, mul1.w);
+		Novice::ScreenPrintf(0, 100, "%.2f, %.2f, %.2f, %.2f	:Multiply(q2, q1)", mul1.x, mul1.y, mul1.z, mul1.w);
+		Novice::ScreenPrintf(0, 120, "%.2f	:Norm", norm);
 
 		///
 		/// ↑描画処理ここまで
